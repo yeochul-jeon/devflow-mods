@@ -58,6 +58,7 @@ function world (
   // What `wslpath -w` prints for a path of the WSL distro.
   const windowsPath = (path: string) => `\\\\wsl.localhost\\Ubuntu${path.replaceAll('/', '\\')}`
   on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
   on('session.id', () => ({ value: session.id }))
   on('session.root', () => ({ value: '/project/app' }))
   on('session.cwd', () => ({ value: '/project/app' }))
@@ -162,6 +163,21 @@ test('reads a BMP bottom-up into RGBA, top row first', () => {
   expect([width, height]).toEqual([2, 2])
   expect([...data.slice(0, 8)]).toEqual([255, 0, 0, 255, 0, 0, 255, 255])
   expect([...data.slice(8, 16)]).toEqual([0, 0, 255, 255, 255, 0, 0, 255])
+})
+
+test('a BMP whose channel mask takes all 32 bits is read, not looped over forever', () => {
+  const bytes = new Uint8Array(74)
+  const view = new DataView(bytes.buffer)
+  bytes.set([0x42, 0x4d])
+  view.setUint32(10, 70, true)
+  view.setUint32(14, 56, true)
+  view.setInt32(18, 1, true)
+  view.setInt32(22, 1, true)
+  view.setUint16(28, 32, true)
+  view.setUint32(30, 3, true)
+  view.setUint32(54, 0xffffffff, true)
+  view.setUint32(70, 0xffffffff, true)
+  expect([...parseBmp(bytes).data]).toEqual([255, 255, 255, 255])
 })
 
 test('fits a picture in the bounds, keeping its shape', () => {
@@ -290,12 +306,34 @@ test('after /clear the new session reads its images again', cells, async ($, on)
   await point(ui, 'chip:1')
   expect(await ui.find({ type: 'Text', text: /\[Image #1\] PNG/ })).toBeDefined()
 
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
   w.session.id = 's-2'
   await w.clock.advance(5000)
   expect(await ui.find({ key: 'image-1' })).toBeUndefined()
   await point(ui, 'chip:1', 'leave')
   await point(ui, 'chip:1')
   expect(await ui.find({ type: 'Text', text: /^\[Image #1\] no preview: not stored in this session/ })).toBeDefined()
+})
+
+for (const reason of ['clear', 'resume'] as const) {
+  test(`an image pasted after a /${reason} still gets its chip: the box goes on being looked at`, cells, async ($, on) => {
+    const w = world(on)
+    await startSession($)
+    await $.session.end({ reason, sessionId: 's-1', resume: { id: 's-1' } })
+    w.session.id = 's-2'
+    w.box.text = '[Image #1]'
+    await w.clock.advance(500)
+    expect(await (await band($)).find({ key: 'chip:1' })).toBeDefined()
+  })
+}
+
+test('once the session ends for good the box is looked at no more', cells, async ($, on) => {
+  const w = world(on)
+  await startSession($)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's-1', resume: { id: 's-1' } })
+  w.box.text = '[Image #1]'
+  await w.clock.advance(1000)
+  expect(await (await band($)).find({ key: 'chip:1' })).toBeUndefined()
 })
 
 test('over a transcript that fills the rows, a chip opens its card over the lowest row, the band left alone', cells, async ($, on) => {
@@ -587,6 +625,35 @@ test('the rows of the card the band holds are written for team-board as it opens
   await point(ui, 'chip:1')
   await $.prompt.submit({ text: '[Image #1]', wait: false, origin: { kind: 'composer' } })
   expect(card.now()).toBe(0)
+})
+
+/** The order the band's rows are stacked in, those of `plugins` drawn, as image-preview leaves it. */
+async function stacked ($: Engine, on: On, plugins: string[]) {
+  let order: string[] = []
+  on('ui.render', { component: 'AbovePromptList' }, ($, e) => {
+    order = e.props.rows.map(row => row.plugin)
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+  const rows = plugins.map(plugin => ({ plugin, tree: { type: 'Text', props: {}, children: [plugin] } as unknown as RenderElement }))
+  await $.ui.mount({ plugin: 'image-preview', surface: 'terminal', component: 'AbovePromptList', props: { ...BAND, rows } })
+  return order
+}
+
+test('beside a mod that does not share the band\'s rows out, the chips go first, where a short window does not hide them', cells, async ($, on) => {
+  world(on)
+  expect(await stacked($, on, ['team-board@devflow-mods', 'context-meter@other', 'image-preview@devflow-mods', 'after'])).toEqual(['image-preview@devflow-mods', 'team-board@devflow-mods', 'context-meter@other', 'after'])
+})
+
+test('beside the mods that share the rows out alone, the band keeps the order it was set in', cells, async ($, on) => {
+  world(on)
+  const ours = ['team-board@devflow-mods', 'next-steps', 'prompt-coach@inline', 'image-preview@devflow-mods']
+  expect(await stacked($, on, ours)).toEqual(ours)
+})
+
+test('with no chips drawn the band keeps its order, whoever is in it', cells, async ($, on) => {
+  world(on)
+  expect(await stacked($, on, ['context-meter@other', 'team-board@devflow-mods'])).toEqual(['context-meter@other', 'team-board@devflow-mods'])
 })
 
 test('a card floating over the transcript takes none of the band\'s rows', cells, async ($, on) => {

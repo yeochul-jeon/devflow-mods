@@ -105,6 +105,10 @@ async function sharersOf ($: Engine, isWorking: boolean): Promise<Sharers> {
   return { isWorking, steps: steps?.items.length ?? 0, hasCoachDraft: coachDraft.hasDraft, isCoaching: flow.stage !== 'idle', hasTeam: team !== null && !teamOff }
 }
 
+// The mods that share the band's rows out by that table, this one among them.
+const SHARING = ['team-board', 'next-steps', 'prompt-coach', 'image-preview']
+const nameOf = (plugin: string) => plugin.split('@')[0]!
+
 const sameIds = (a: readonly number[], b: readonly number[] = []) => a.length === b.length && a.every((id, i) => id === b[i])
 
 const sizeOf = (bytes: number) =>
@@ -749,9 +753,13 @@ export const register: Register = (on, options) => {
     return result
   })
 
+  // A /clear or a /resume goes on in this process with no session.start after it: the box is still
+  // looked at, and the next look finds the new session (see follow).
   on('session.end', ($, e, next) => {
-    poll?.cancel()
-    poll = undefined
+    if (e.reason !== 'clear' && e.reason !== 'resume') {
+      poll?.cancel()
+      poll = undefined
+    }
     closeWindow()
     return next(e)
   })
@@ -881,5 +889,15 @@ export const register: Register = (on, options) => {
         )}
       </Box>
     )
+  })
+
+  // A band taller than its room shows its first rows and hides the rest under `n more`. The mods of
+  // the table never fill it past its room, so their order is left as it was set; a mod that knows
+  // nothing of the table may, and then the chips, there to be hovered, go first.
+  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+    const { rows } = e.props
+    const own = rows.find(row => nameOf(row.plugin) === 'image-preview')
+    if (!own || rows.every(row => SHARING.includes(nameOf(row.plugin)))) return next(e)
+    return next({ ...e, props: { ...e.props, rows: [own, ...rows.filter(row => row !== own)] } })
   })
 }

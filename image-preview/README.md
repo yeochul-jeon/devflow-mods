@@ -5,6 +5,7 @@
 > - 입력창 위 칩 줄이 `maxRows` 를 넘겨 `↓ 2 more` 밑에 가려지던 것을 고쳤습니다. 칩 줄(과 띠 안에 들어가는 카드)의 줄을 먼저 떼고 안쪽 mod 에 넘기며, 뗀 줄 수를 `imagePreviewRows` 로 알립니다. 띠 안 카드는 남은 줄에 들어갈 때만 그립니다.
 > - 칩 줄을 한 줄로 고정하고 왼쪽을 한 칸 띄워 prompt-coach·next-steps 줄과 맞췄습니다.
 > - herdr 와 cmux(둘 다 `TERM_PROGRAM=ghostty`)에서는 미리보기를 터미널 안 카드 대신 별도 창으로 엽니다. herdr 앱은 `HC_TERMINAL_ID`(herdr-core 가 넣음), herdr TUI 는 `HERDR_ENV`·`HERDR_PANE_ID`, cmux 는 `CMUX_SURFACE_ID`·`CMUX_WORKSPACE_ID` 로 알아봅니다. 다른 터미널에서도 창을 쓰려면 `preferWindow` 옵션을 켭니다.
+> - `/clear`·`/resume` 뒤에도 칩이 뜨고, 32비트 채널 마스크 BMP 에서 멈추지 않습니다(0.3.4, 원본 [`55d0e55`](https://github.com/midudev/better-claude/commit/55d0e55b0087113d40e5c24c49a1fd339ff2b28a) 에서 가져옴). 칩 줄을 띠 맨 위로 옮기는 것은 원본과 달리, 줄을 나누는 규칙([docs/band-rows.md](../docs/band-rows.md))을 모르는 mod 가 띠에 함께 그릴 때만 합니다.
 > - 아래 영어 본문은 원본 그대로이고, 설치와 개발 명령, 창 옵션, herdr 줄만 고쳤습니다.
 
 A Claude Code mod: hover a pasted `[Image #1]` and the picture opens by the pointer, in a small window of its own or drawn in the terminal. Click it and the image opens in the system's viewer.
